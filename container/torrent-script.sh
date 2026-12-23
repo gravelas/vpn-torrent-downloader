@@ -1,21 +1,23 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-if [ "$#" -eq 0 ]; then
-  echo "Usage: $0 \"<magnet_link>\" [\"<magnet_link>\" ...]"
-  exit 1
-fi
+[ "$#" -eq 0 ] && { echo "Usage: $0 <magnet> [...]"; exit 1; }
 
-# Start transmission-daemon in the background
+RPC="127.0.0.1:9091"
+
 transmission-daemon --foreground &
 TRANS_PID=$!
 
-# Wait for transmission-daemon to start
-sleep 5
+# Wait up to 60s for the RPC port instead of a fixed sleep
+for i in $(seq 1 60); do
+  transmission-remote "$RPC" -l >/dev/null 2>&1 && break
+  kill -0 "$TRANS_PID" 2>/dev/null || { echo "transmission-daemon exited early"; exit 1; }
+  sleep 1
+done
+transmission-remote "$RPC" -l >/dev/null || { echo "RPC never came up after 60s"; exit 1; }
 
-# Add each magnet link to Transmission
 for MAGNET_LINK in "$@"; do
-  transmission-remote --add "$MAGNET_LINK"
+  transmission-remote "$RPC" --add "$MAGNET_LINK"
 done
 
 echo "Added $# magnet link(s). Waiting for all downloads to finish..."
